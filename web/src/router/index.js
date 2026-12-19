@@ -200,6 +200,12 @@ const routes = [
     meta: { title: '系统设置', hideTabBar: true }
   },
   {
+    path: '/mine/guide',
+    name: 'Guide',
+    component: () => import('@/views/mine/Guide.vue'),
+    meta: { title: '使用说明', hideTabBar: true }
+  },
+  {
     path: '/login',
     name: 'Login',
     component: () => import('@/views/auth/Login.vue'),

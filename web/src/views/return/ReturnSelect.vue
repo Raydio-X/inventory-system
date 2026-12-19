@@ -37,7 +37,7 @@
     <!-- SKU 选择器 -->
     <div class="sku-section">
       <div class="section-header">
-        <t-icon name="swatch" class="section-icon" />
+        <t-icon name="palette" class="section-icon" />
         <span class="section-title">选择规格和数量</span>
       </div>
       <sku-matrix

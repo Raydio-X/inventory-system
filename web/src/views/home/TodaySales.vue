@@ -33,7 +33,7 @@
 
     <!-- 销售单列表 -->
     <div v-if="todayOrders.length === 0" class="empty-state">
-      <t-icon name="inbox" class="empty-icon" />
+      <t-icon name="view-list" class="empty-icon" />
       <div class="empty-text">今日暂无销售订单</div>
     </div>
 

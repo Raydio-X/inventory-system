@@ -114,7 +114,7 @@
       <!-- 金额汇总 -->
       <div class="receipt-section">
         <div class="section-title">
-          <t-icon name="wealth-1" />
+          <t-icon name="wallet" />
           <span>金额汇总</span>
         </div>
         <div class="amount-rows">

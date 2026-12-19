@@ -250,11 +250,13 @@ const TABLE_DEFINITIONS = [
         status VARCHAR(20) DEFAULT 'pending',
         remark VARCHAR(500),
         is_first_purchase TINYINT(1) DEFAULT 0,
+        stock_in_time DATETIME NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     indexes: [
       'CREATE INDEX IF NOT EXISTS idx_purchase_orders_order_no ON purchase_orders(order_no)',
+      'CREATE INDEX IF NOT EXISTS idx_purchase_orders_stock_in_time ON purchase_orders(stock_in_time)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_orders_status ON purchase_orders(status)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_orders_created_at ON purchase_orders(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_orders_supplier_id ON purchase_orders(supplier_id)'
@@ -688,6 +690,38 @@ async function checkAndMigrateSchema(connection) {
         ADD COLUMN is_first_purchase TINYINT(1) DEFAULT 0 AFTER remark
       `);
       log.success('  purchase_orders 表 is_first_purchase 字段添加完成');
+    }
+
+    // 检查 purchase_orders 表是否缺少 stock_in_time 字段（进货入库时间）
+    const [stockInTimeColumns] = await connection.query(
+      `SELECT COLUMN_NAME FROM information_schema.COLUMNS 
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'purchase_orders' AND COLUMN_NAME = 'stock_in_time'`,
+      [DB_CONFIG.database]
+    );
+
+    if (stockInTimeColumns.length === 0) {
+      log.info('  检测到 purchase_orders 表缺少 stock_in_time 字段，正在添加...');
+      await connection.query(`
+        ALTER TABLE purchase_orders 
+        ADD COLUMN stock_in_time DATETIME NULL AFTER is_first_purchase
+      `);
+      log.success('  purchase_orders 表 stock_in_time 字段添加完成');
+
+      // 为已入库的存量订单回填进货入库时间（优先 updated_at，其次 created_at）
+      log.info('  正在为已入库存量订单回填 stock_in_time...');
+      await connection.query(`
+        UPDATE purchase_orders 
+        SET stock_in_time = COALESCE(updated_at, created_at) 
+        WHERE status = 'completed' AND stock_in_time IS NULL
+      `);
+      log.success('  已入库存量订单 stock_in_time 回填完成');
+    } else {
+      // 兜底：字段已存在但已入库订单仍可能为空，补填一次
+      await connection.query(`
+        UPDATE purchase_orders 
+        SET stock_in_time = COALESCE(updated_at, created_at) 
+        WHERE status = 'completed' AND stock_in_time IS NULL
+      `);
     }
 
     // 删除订单明细表的外键约束（支持商品硬删除）

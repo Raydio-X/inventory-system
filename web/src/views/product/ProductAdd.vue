@@ -117,7 +117,7 @@
       </div>
 
       <div v-if="product.skus.length === 0" class="sku-empty">
-        <t-icon name="inbox" class="empty-icon" />
+        <t-icon name="view-list" class="empty-icon" />
         <span class="empty-text">暂无规格</span>
         <div class="sku-empty-actions">
           <t-button

@@ -85,7 +85,7 @@
       <!-- 记录列表 -->
       <div class="record-list">
         <div v-if="filteredRecords.length === 0" class="empty-state">
-          <t-icon name="inbox" class="empty-icon" />
+          <t-icon name="view-list" class="empty-icon" />
           <span class="empty-text">暂无记录</span>
         </div>
         <div

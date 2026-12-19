@@ -35,7 +35,7 @@
     <div class="product-section">
       <!-- 空状态 -->
       <div v-if="filteredProducts.length === 0" class="empty-state">
-        <t-icon name="inbox" class="empty-icon" />
+        <t-icon name="view-list" class="empty-icon" />
         <span class="empty-text">暂无商品</span>
       </div>
 

@@ -38,7 +38,7 @@
       <!-- 空状态 -->
       <div v-if="filteredProducts.length === 0" class="empty-state">
         <div class="empty-icon-wrapper">
-          <t-icon name="inbox" class="empty-icon" />
+          <t-icon name="shop" class="empty-icon" />
         </div>
         <span class="empty-text">暂无商品</span>
         <span class="empty-hint">请先添加商品</span>

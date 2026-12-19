@@ -28,6 +28,18 @@
             />
           </div>
           <div class="form-item">
+            <label class="form-label">进货入库时间</label>
+            <t-date-picker
+              v-model="order.stockInTime"
+              enable-time-picker
+              format="YYYY-MM-DD HH:mm"
+              :clearable="false"
+              allow-input
+              class="category-select"
+              placeholder="选择进货入库时间"
+            />
+          </div>
+          <div class="form-item">
             <label class="form-label">备注</label>
             <input
               v-model="order.remark"
@@ -47,7 +59,7 @@
         </div>
 
         <div v-if="order.items.length === 0" class="empty-items">
-          <t-icon name="inbox" class="empty-icon" />
+          <t-icon name="view-list" class="empty-icon" />
           <span class="empty-text">暂未添加采购商品</span>
           <t-button
             theme="primary"
@@ -289,11 +301,19 @@ const supplierOptions = computed(() =>
   }))
 )
 
+// 当前时间格式化（用于进货入库时间默认值）
+const formatNowDateTime = () => {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 // 采购订单数据
 const order = ref({
   supplierId: null,
   remark: '',
   isFirstPurchase: false,
+  stockInTime: formatNowDateTime(),
   items: []
 })
 
@@ -429,6 +449,7 @@ const submitOrder = async () => {
       remark: order.value.remark || '',
       isNewProduct: isNewProduct.value, // 传递新商品标识
       isFirstPurchase: order.value.isFirstPurchase,
+      stockInTime: order.value.stockInTime || null,
       items: validItems.map(item => ({
         productId: item.productId,
         skuId: item.skuId,
@@ -479,6 +500,7 @@ const loadOrderData = async (orderId) => {
       order.value.supplierId = res.supplierId || null
       order.value.remark = res.remark || ''
       order.value.isFirstPurchase = res.isFirstPurchase || false
+      order.value.stockInTime = res.stockInTime ? String(res.stockInTime).slice(0, 16) : formatNowDateTime()
       order.value.items = (res.items || []).map(item => ({
         productId: item.productId,
         skuId: item.skuId,

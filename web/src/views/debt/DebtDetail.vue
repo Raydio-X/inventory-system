@@ -35,7 +35,7 @@
 
     <!-- 欠款订单列表 -->
     <div class="section-header">
-      <t-icon name="list" class="section-icon" />
+      <t-icon name="view-list" class="section-icon" />
       <span class="section-title">欠款订单</span>
     </div>
 
@@ -128,7 +128,7 @@
 
         <div class="order-action">
           <div class="receive-btn" @click="showReceivePopup(order)">
-            <t-icon name="money-circle" />
+            <t-icon name="money" />
             <span>收款</span>
           </div>
         </div>

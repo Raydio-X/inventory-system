@@ -56,10 +56,10 @@ export const usePurchaseStore = defineStore('purchase', () => {
     }
   }
 
-  // 确认采购入库
-  const confirmPurchase = async (id) => {
+  // 确认采购入库（data 可携带 stockInTime 进货入库时间）
+  const confirmPurchase = async (id, data = {}) => {
     try {
-      const res = await api.put(`/purchases/${id}/confirm`)
+      const res = await api.put(`/purchases/${id}/confirm`, data || {})
       if (res.success) {
         await fetchPurchaseOrders()
       }

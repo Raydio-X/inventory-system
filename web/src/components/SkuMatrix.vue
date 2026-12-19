@@ -117,7 +117,7 @@
         <span class="summary-value">{{ selectedSkuCount }}</span>
       </div>
       <div class="summary-item">
-        <t-icon name="inventory" />
+        <t-icon name="layers" />
         <span class="summary-label">已选数量</span>
         <span class="summary-value">{{ totalQuantity }}</span>
       </div>

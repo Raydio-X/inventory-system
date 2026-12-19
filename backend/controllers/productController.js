@@ -21,6 +21,7 @@ async function calculateAvgCost(productId) {
       FROM purchase_order_items oi
       JOIN purchase_orders o ON oi.order_id = o.id
       WHERE oi.product_id = ? AND o.status = 'completed'
+        AND (o.stock_in_time IS NULL OR o.stock_in_time <= NOW())
     `, [productId]);
 
     const row = result[0];
@@ -58,6 +59,7 @@ async function batchCalculateAvgCost(productIds) {
       FROM purchase_order_items oi
       JOIN purchase_orders o ON oi.order_id = o.id
       WHERE (${placeholders}) AND o.status = 'completed'
+        AND (o.stock_in_time IS NULL OR o.stock_in_time <= NOW())
       GROUP BY oi.product_id
     `, productIds);
 

@@ -35,6 +35,7 @@ function mapPurchaseOrderRow(row) {
     status: row.status,
     remark: row.remark || '',
     isFirstPurchase: row.is_first_purchase ? true : false,
+    stockInTime: row.stock_in_time,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -153,7 +154,7 @@ const getPurchaseOrderById = async (req, res, next) => {
  */
 const createPurchaseOrder = async (req, res, next) => {
   try {
-    const { supplierId, supplier, items, remark, isNewProduct, isFirstPurchase } = req.body;
+    const { supplierId, supplier, items, remark, isNewProduct, isFirstPurchase, stockInTime } = req.body;
 
     // 数据验证
     if (!items || items.length === 0) {
@@ -216,9 +217,9 @@ const createPurchaseOrder = async (req, res, next) => {
       orderNo = `CG${dateStr}${String(count).padStart(4, '0')}`;
 
       await connection.query(
-        `INSERT INTO purchase_orders (id, order_no, supplier, supplier_id, total_amount, status, remark, is_first_purchase)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [orderId, orderNo, supplierName, supplierId || null, totalAmount, orderStatus, remark || '', isFirstPurchase ? 1 : 0]
+        `INSERT INTO purchase_orders (id, order_no, supplier, supplier_id, total_amount, status, remark, is_first_purchase, stock_in_time)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [orderId, orderNo, supplierName, supplierId || null, totalAmount, orderStatus, remark || '', isFirstPurchase ? 1 : 0, stockInTime || null]
       );
 
       for (const item of items) {
@@ -291,6 +292,7 @@ const createPurchaseOrder = async (req, res, next) => {
 const confirmPurchase = async (req, res, next) => {
   try {
     const { id } = req.params;
+    const { stockInTime } = req.body || {};
 
     const existingRows = await db.query('SELECT * FROM purchase_orders WHERE id = ?', [id]);
     const existing = existingRows[0];
@@ -301,6 +303,9 @@ const confirmPurchase = async (req, res, next) => {
     if (existing.status === 'completed') {
       throw new ValidationError('采购订单已入库，不能重复确认');
     }
+
+    // 进货入库时间：请求传入 > 订单预设 > 当前时间
+    const finalStockInTime = stockInTime || existing.stock_in_time || new Date();
 
     // 获取订单明细
     const items = await db.query(
@@ -343,18 +348,20 @@ const confirmPurchase = async (req, res, next) => {
 
       // 更新订单状态为已完成（必须在计算成本前更新，否则简单加权平均查不到这条记录）
       await connection.execute(
-        'UPDATE purchase_orders SET status = ? WHERE id = ?',
-        ['completed', id]
+        'UPDATE purchase_orders SET status = ?, stock_in_time = ? WHERE id = ?',
+        ['completed', finalStockInTime, id]
       );
 
       // 简单加权平均法：重新计算所有相关商品的成本价
+      // 仅统计进货入库时间早于等于当前时间的订单（未来入库的订单成本暂不计入，到期自动纳入）
       const productIds = [...new Set(items.map(item => item.product_id).filter(Boolean))];
       for (const productId of productIds) {
         const [purchaseRows] = await connection.execute(
           `SELECT SUM(oi.quantity) as total_quantity, SUM(oi.total_price) as total_cost
            FROM purchase_order_items oi
            JOIN purchase_orders po ON oi.order_id = po.id
-           WHERE oi.product_id = ? AND po.status = 'completed'`,
+           WHERE oi.product_id = ? AND po.status = 'completed'
+             AND (po.stock_in_time IS NULL OR po.stock_in_time <= NOW())`,
           [productId]
         );
         const totalQuantity = Number(purchaseRows[0]?.total_quantity) || 0;
@@ -402,7 +409,7 @@ const confirmPurchase = async (req, res, next) => {
 const updatePurchaseOrder = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { items, remark, isFirstPurchase } = req.body;
+    const { items, remark, isFirstPurchase, stockInTime } = req.body;
 
     const existingRows = await db.query('SELECT * FROM purchase_orders WHERE id = ?', [id]);
     const existing = existingRows[0];
@@ -448,10 +455,10 @@ const updatePurchaseOrder = async (req, res, next) => {
     const totalAmount = items.reduce((sum, item) => sum + (item.costPrice || 0) * (item.quantity || 0), 0);
 
     await db.transaction(async (connection) => {
-      // 更新订单总金额和备注
+      // 更新订单总金额、备注、进货入库时间
       await connection.execute(
-        'UPDATE purchase_orders SET total_amount = ?, remark = ?, is_first_purchase = ? WHERE id = ?',
-        [totalAmount, remark || existing.remark, isFirstPurchase ? 1 : 0, id]
+        'UPDATE purchase_orders SET total_amount = ?, remark = ?, is_first_purchase = ?, stock_in_time = ? WHERE id = ?',
+        [totalAmount, remark || existing.remark, isFirstPurchase ? 1 : 0, stockInTime !== undefined ? (stockInTime || null) : existing.stock_in_time, id]
       );
 
       // 删除原有明细
@@ -531,13 +538,15 @@ const revokePurchaseOrder = async (req, res, next) => {
       await connection.execute('DELETE FROM purchase_orders WHERE id = ?', [id]);
 
       // 3. 简单加权平均法：重新计算所有相关商品的成本价
+      // 仅统计进货入库时间早于等于当前时间的订单（未来入库的订单成本暂不计入）
       const productIds = [...new Set(items.map(item => item.product_id).filter(Boolean))];
       for (const productId of productIds) {
         const [purchaseRows] = await connection.execute(
           `SELECT SUM(oi.quantity) as total_quantity, SUM(oi.total_price) as total_cost
            FROM purchase_order_items oi
            JOIN purchase_orders po ON oi.order_id = po.id
-           WHERE oi.product_id = ? AND po.status = 'completed'`,
+           WHERE oi.product_id = ? AND po.status = 'completed'
+             AND (po.stock_in_time IS NULL OR po.stock_in_time <= NOW())`,
           [productId]
         );
         const totalQuantity = Number(purchaseRows[0]?.total_quantity) || 0;

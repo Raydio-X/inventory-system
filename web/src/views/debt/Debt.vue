@@ -70,7 +70,7 @@
         <!-- 操作按钮 -->
         <div class="card-actions">
           <div class="action-btn receive-btn" @click.stop="openReceivePopup(customer)">
-            <t-icon name="wealth-1" />
+            <t-icon name="wallet" />
             <span>收款</span>
           </div>
           <div class="action-btn detail-btn" @click.stop="goToDetail(customer.customerId)">

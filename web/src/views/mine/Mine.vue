@@ -11,6 +11,17 @@
       </div>
     </div>
 
+    <!-- 功能菜单 -->
+    <div class="menu-list">
+      <div class="menu-group">
+        <div class="menu-item" @click="goTo('/mine/guide')">
+          <t-icon name="help-circle" class="menu-icon" />
+          <span class="menu-label">使用说明</span>
+          <t-icon name="chevron-right" class="menu-arrow" />
+        </div>
+      </div>
+    </div>
+
     <!-- 退出登录 -->
     <div class="logout-section" @click="showLogoutDialog">
       <t-icon name="logout" />

@@ -66,7 +66,7 @@
       </div>
 
       <div v-if="allOrders.length === 0" class="empty-state">
-        <t-icon name="inbox" class="empty-icon" />
+        <t-icon name="view-list" class="empty-icon" />
         <div class="empty-text">暂无订单记录</div>
       </div>
 

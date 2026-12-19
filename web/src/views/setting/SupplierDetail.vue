@@ -70,7 +70,7 @@
         </div>
 
         <div v-if="!supplier.orders || supplier.orders.length === 0" class="empty-state">
-          <t-icon name="inbox" class="empty-icon" />
+          <t-icon name="view-list" class="empty-icon" />
           <div class="empty-text">暂无采购记录</div>
         </div>
 
@@ -103,6 +103,10 @@
               <div class="info-row">
                 <span class="info-label">日期</span>
                 <span class="info-value">{{ formatDate(order.createdAt) }}</span>
+              </div>
+              <div class="info-row">
+                <span class="info-label">进货入库时间</span>
+                <span class="info-value">{{ displayStockInTime(order) }}</span>
               </div>
               <div class="info-row">
                 <span class="info-label">商品数量</span>
@@ -263,10 +267,25 @@
     >
       <div class="confirm-dialog-content">
         <div class="confirm-icon-wrapper">
-          <t-icon name="inbox" class="confirm-icon" />
+          <t-icon name="rollback" class="confirm-icon" />
         </div>
         <div class="confirm-title">确认将此采购订单入库？</div>
         <div class="confirm-hint">入库后将增加商品库存并更新成本价</div>
+
+        <!-- 进货入库时间选择 -->
+        <div class="stock-in-time-row">
+          <span class="time-label">进货入库时间</span>
+          <t-date-picker
+            v-model="confirmStockInTime"
+            enable-time-picker
+            format="YYYY-MM-DD HH:mm"
+            :clearable="false"
+            allow-input
+            size="small"
+            class="time-picker"
+            placeholder="选择进货入库时间"
+          />
+        </div>
 
         <!-- 入库预览 -->
         <div class="confirm-preview">
@@ -384,6 +403,7 @@ const confirmDialogVisible = ref(false)
 const confirmOrderId = ref(null)
 const confirmOrderItems = ref([])
 const confirming = ref(false)
+const confirmStockInTime = ref('')
 
 // 入库总金额
 const confirmOrderAmount = computed(() =>
@@ -443,6 +463,7 @@ const confirmRevokeOrder = async () => {
 // 打开入库确认弹窗
 const openConfirmDialog = (order) => {
   confirmOrderId.value = order.id
+  confirmStockInTime.value = order.stockInTime ? formatDateTime(order.stockInTime) : formatDateTime(new Date())
   confirmOrderItems.value = order.items.map(item => ({
     skuId: item.skuId,
     productName: item.productName,
@@ -458,7 +479,7 @@ const openConfirmDialog = (order) => {
 const doConfirmPurchase = async () => {
   confirming.value = true
   try {
-    await purchaseStore.confirmPurchase(confirmOrderId.value)
+    await purchaseStore.confirmPurchase(confirmOrderId.value, { stockInTime: confirmStockInTime.value || null })
     MessagePlugin.success('入库成功，库存已更新')
     confirmDialogVisible.value = false
     await fetchSupplier()
@@ -481,6 +502,22 @@ const formatDate = (date) => {
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
+}
+
+const formatDateTime = (date) => {
+  if (!date) return ''
+  const d = new Date(date)
+  if (isNaN(d.getTime())) return String(date).slice(0, 16)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+// 进货入库时间显示：已入库显示实际入库时间；待入库显示预设时间或提示
+const displayStockInTime = (order) => {
+  if (order.status === 'completed') {
+    return formatDateTime(order.stockInTime || order.createdAt) || '未记录'
+  }
+  return order.stockInTime ? formatDateTime(order.stockInTime) : '入库时确认'
 }
 
 const getOrderStatusText = (status) => {
@@ -1216,6 +1253,31 @@ onMounted(() => {
     font-size: $font-sm;
     color: $text-secondary;
     margin-bottom: $spacing-sm;
+  }
+
+  // 进货入库时间选择行
+  .stock-in-time-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #fafafa;
+    border-radius: $radius-md;
+    padding: 8px 12px;
+    margin-bottom: $spacing-md;
+    text-align: left;
+
+    .time-label {
+      font-size: $font-sm;
+      color: $text-secondary;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .time-picker {
+      flex: 1;
+      min-width: 0;
+    }
   }
 
   .confirm-preview {

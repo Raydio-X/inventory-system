@@ -93,7 +93,7 @@
         </div>
 
         <div v-else-if="filteredCustomerProfits.length === 0" class="empty-state">
-          <t-icon name="inbox" class="empty-icon" />
+          <t-icon name="view-list" class="empty-icon" />
           <span>暂无数据</span>
         </div>
 
