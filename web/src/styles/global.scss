@@ -645,10 +645,14 @@ html, body {
 }
 
 // 日期选择器面板：不透明白底（弹层挂载于 body，需全局覆盖）
-.t-date-picker__dropdown,
-.t-date-picker-panel {
+// 面板透明根源：.t-popup__content 被覆盖为半透明背景，此处对日期面板定向还原
+.t-date-picker__panel-container {
   background-color: $bg-white !important;
   opacity: 1 !important;
+
+  .t-date-picker__panel {
+    background-color: $bg-white !important;
+  }
 }
 
 // Picker 选择器样式
