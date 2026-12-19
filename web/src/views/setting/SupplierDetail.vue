@@ -277,8 +277,7 @@
           <span class="time-label">进货入库时间</span>
           <t-date-picker
             v-model="confirmStockInTime"
-            enable-time-picker
-            format="YYYY-MM-DD HH:mm"
+            format="YYYY-MM-DD"
             :clearable="false"
             allow-input
             size="small"
@@ -463,7 +462,7 @@ const confirmRevokeOrder = async () => {
 // 打开入库确认弹窗
 const openConfirmDialog = (order) => {
   confirmOrderId.value = order.id
-  confirmStockInTime.value = order.stockInTime ? formatDateTime(order.stockInTime) : formatDateTime(new Date())
+  confirmStockInTime.value = order.stockInTime ? formatDate(order.stockInTime) : formatDate(new Date())
   confirmOrderItems.value = order.items.map(item => ({
     skuId: item.skuId,
     productName: item.productName,
@@ -504,20 +503,12 @@ const formatDate = (date) => {
   return `${y}-${m}-${day}`
 }
 
-const formatDateTime = (date) => {
-  if (!date) return ''
-  const d = new Date(date)
-  if (isNaN(d.getTime())) return String(date).slice(0, 16)
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
-// 进货入库时间显示：已入库显示实际入库时间；待入库显示预设时间或提示
+// 进货入库时间显示：已入库显示实际入库时间；待入库显示预设时间或提示（精确到天）
 const displayStockInTime = (order) => {
   if (order.status === 'completed') {
-    return formatDateTime(order.stockInTime || order.createdAt) || '未记录'
+    return formatDate(order.stockInTime || order.createdAt) || '未记录'
   }
-  return order.stockInTime ? formatDateTime(order.stockInTime) : '入库时确认'
+  return order.stockInTime ? formatDate(order.stockInTime) : '入库时确认'
 }
 
 const getOrderStatusText = (status) => {

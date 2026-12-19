@@ -644,6 +644,13 @@ html, body {
   }
 }
 
+// 日期选择器面板：不透明白底（弹层挂载于 body，需全局覆盖）
+.t-date-picker__dropdown,
+.t-date-picker-panel {
+  background-color: $bg-white !important;
+  opacity: 1 !important;
+}
+
 // Picker 选择器样式
 .t-picker {
   &__item {

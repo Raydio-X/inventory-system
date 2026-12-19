@@ -31,8 +31,7 @@
             <label class="form-label">进货入库时间</label>
             <t-date-picker
               v-model="order.stockInTime"
-              enable-time-picker
-              format="YYYY-MM-DD HH:mm"
+              format="YYYY-MM-DD"
               :clearable="false"
               allow-input
               class="category-select"
@@ -301,11 +300,11 @@ const supplierOptions = computed(() =>
   }))
 )
 
-// 当前时间格式化（用于进货入库时间默认值）
-const formatNowDateTime = () => {
+// 当前日期格式化（用于进货入库时间默认值）
+const formatTodayDate = () => {
   const d = new Date()
   const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
 // 采购订单数据
@@ -313,7 +312,7 @@ const order = ref({
   supplierId: null,
   remark: '',
   isFirstPurchase: false,
-  stockInTime: formatNowDateTime(),
+  stockInTime: formatTodayDate(),
   items: []
 })
 
@@ -500,7 +499,7 @@ const loadOrderData = async (orderId) => {
       order.value.supplierId = res.supplierId || null
       order.value.remark = res.remark || ''
       order.value.isFirstPurchase = res.isFirstPurchase || false
-      order.value.stockInTime = res.stockInTime ? String(res.stockInTime).slice(0, 16) : formatNowDateTime()
+      order.value.stockInTime = res.stockInTime ? String(res.stockInTime).slice(0, 10) : formatTodayDate()
       order.value.items = (res.items || []).map(item => ({
         productId: item.productId,
         skuId: item.skuId,
