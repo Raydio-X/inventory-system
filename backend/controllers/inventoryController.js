@@ -28,7 +28,14 @@ const getInventory = async (req, res, next) => {
         s.size,
         s.stock,
         s.price,
-        p.cost_price,
+        COALESCE(
+          (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
+           FROM purchase_order_items oi2
+           JOIN purchase_orders o2 ON oi2.order_id = o2.id
+           WHERE oi2.product_id = p.id AND o2.status = 'completed'
+             AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
+          p.cost_price
+        ) as cost_price,
         p.updated_at
       FROM skus s
       JOIN products p ON s.product_id = p.id

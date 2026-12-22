@@ -46,17 +46,42 @@ const getStatistics = async (req, res, next) => {
       [startStr, endStr]
     );
 
-    // 查询销售商品数量和成本
-    // 成本价统一使用 products.cost_price（简单加权平均成本），确保与前端显示一致
+    // 查询销售商品数量（按销售日期统计，用于展示销量）
     const salesItemsResult = await db.query(
-      `SELECT 
-        COALESCE(SUM(soi.quantity), 0) as sales_count,
-        COALESCE(SUM(
-          soi.quantity * (SELECT p.cost_price FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
-        ), 0) as cost_amount
+      `SELECT
+        COALESCE(SUM(soi.quantity), 0) as sales_count
        FROM sales_order_items soi
        JOIN sales_orders so ON soi.order_id = so.id
        WHERE so.created_at >= ? AND so.created_at < ?`,
+      [startStr, endStr]
+    );
+
+    // 查询利润归集数据（成本为动态有效成本）
+    // 利润归属日期 = MAX(销售日期, 商品进货时间)：提前售卖未来进货的商品时，其销售额与成本归集到进货时间所在期间
+    // 销售额按订单实收总额占比折算（保留整单折扣/抹零影响）
+    const profitBaseResult = await db.query(
+      `SELECT
+        COALESCE(SUM(soi.quantity * soi.price * (so.total_amount / NULLIF(ot.order_item_total, 0))), 0) as attributed_sales_amount,
+        COALESCE(SUM(
+          soi.quantity * (SELECT
+          COALESCE(
+            (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
+             FROM purchase_order_items oi2
+             JOIN purchase_orders o2 ON oi2.order_id = o2.id
+             WHERE oi2.product_id = p.id AND o2.status = 'completed'
+               AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
+            p.cost_price
+          ) FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
+        ), 0) as attributed_cost_amount
+       FROM sales_order_items soi
+       JOIN sales_orders so ON soi.order_id = so.id
+       JOIN (
+         SELECT order_id, SUM(quantity * price) as order_item_total
+         FROM sales_order_items
+         GROUP BY order_id
+       ) ot ON ot.order_id = so.id
+       WHERE GREATEST(so.created_at, COALESCE((SELECT MIN(o3.stock_in_time) FROM purchase_order_items oi3 JOIN purchase_orders o3 ON oi3.order_id = o3.id WHERE o3.status = 'completed' AND oi3.product_id = (SELECT s3.product_id FROM skus s3 WHERE s3.id = soi.sku_id)), so.created_at)) >= ?
+         AND GREATEST(so.created_at, COALESCE((SELECT MIN(o3.stock_in_time) FROM purchase_order_items oi3 JOIN purchase_orders o3 ON oi3.order_id = o3.id WHERE o3.status = 'completed' AND oi3.product_id = (SELECT s3.product_id FROM skus s3 WHERE s3.id = soi.sku_id)), so.created_at)) < ?`,
       [startStr, endStr]
     );
 
@@ -82,18 +107,21 @@ const getStatistics = async (req, res, next) => {
 
     const salesRow = salesResult[0] || {};
     const salesItemsRow = salesItemsResult[0] || {};
+    const profitBaseRow = profitBaseResult[0] || {};
     const returnRow = returnResult[0] || {};
     const returnItemsRow = returnItemsResult[0] || {};
 
     const salesAmount = Number(salesRow.sales_amount) || 0;
     const returnAmount = Number(returnRow.return_amount) || 0;
-    const costAmount = Number(salesItemsRow.cost_amount) || 0;
+    // 利润归集口径：按归属日期（MAX(销售日期, 进货时间)）统计的销售额与成本
+    const attributedSalesAmount = Number(profitBaseRow.attributed_sales_amount) || 0;
+    const costAmount = Number(profitBaseRow.attributed_cost_amount) || 0;
     const salesCount = Number(salesItemsRow.sales_count) || 0;
     const returnItemCount = Number(returnItemsRow.return_count) || 0;
 
-    // 利润 = 销售额 - 采购成本 - 退货金额
+    // 利润 = 归集销售额 - 归集成本 - 退货金额
     // 退货后商品不收回，退货金额作为成本从利润中扣除
-    const profit = salesAmount - costAmount - returnAmount;
+    const profit = attributedSalesAmount - costAmount - returnAmount;
 
     res.json({
       success: true,
@@ -294,7 +322,14 @@ const getProfitDetail = async (req, res, next) => {
       `SELECT
         p.id as product_id,
         p.name as product_name,
-        p.cost_price as product_cost_price,
+        COALESCE(
+          (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
+           FROM purchase_order_items oi2
+           JOIN purchase_orders o2 ON oi2.order_id = o2.id
+           WHERE oi2.product_id = p.id AND o2.status = 'completed'
+             AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
+          p.cost_price
+        ) as product_cost_price,
         s.id as sku_id,
         s.color,
         s.size,
@@ -306,7 +341,7 @@ const getProfitDetail = async (req, res, next) => {
     );
 
     // 查询每个商品的销售统计（销售额 + 成本）
-    // 成本价统一使用 products.cost_price（简单加权平均成本），确保与前端显示一致
+    // 成本价统一使用动态有效成本（按进货入库时间过滤的简单加权平均，未来入库的订单成本暂不计入），确保与前端显示一致
     const salesDetail = await db.query(
       `SELECT
         soi.product_name,
@@ -315,7 +350,15 @@ const getProfitDetail = async (req, res, next) => {
         COALESCE(SUM(soi.quantity), 0) as sales_count,
         COALESCE(SUM(soi.quantity * soi.price), 0) as sales_amount,
         COALESCE(SUM(
-          soi.quantity * (SELECT p.cost_price FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
+          soi.quantity * (SELECT
+          COALESCE(
+            (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
+             FROM purchase_order_items oi2
+             JOIN purchase_orders o2 ON oi2.order_id = o2.id
+             WHERE oi2.product_id = p.id AND o2.status = 'completed'
+               AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
+            p.cost_price
+          ) FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
         ), 0) as cost_amount
        FROM sales_order_items soi
        JOIN sales_orders so ON soi.order_id = so.id
@@ -479,7 +522,7 @@ const getCustomerProfit = async (req, res, next) => {
     const endStr = endDate.toISOString().slice(0, 10);
 
     // 查询每个客户的销售统计
-    // 成本价统一使用 products.cost_price（简单加权平均成本），确保与前端显示一致
+    // 成本价统一使用动态有效成本（按进货入库时间过滤的简单加权平均，未来入库的订单成本暂不计入），确保与前端显示一致
     const customerSales = await db.query(
       `SELECT
         so.customer_id,
@@ -488,11 +531,20 @@ const getCustomerProfit = async (req, res, next) => {
         COALESCE(SUM(soi.quantity), 0) as sales_count,
         COALESCE(SUM(soi.quantity * soi.price), 0) as sales_amount,
         COALESCE(SUM(
-          soi.quantity * (SELECT p.cost_price FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
+          soi.quantity * (SELECT
+          COALESCE(
+            (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
+             FROM purchase_order_items oi2
+             JOIN purchase_orders o2 ON oi2.order_id = o2.id
+             WHERE oi2.product_id = p.id AND o2.status = 'completed'
+               AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
+            p.cost_price
+          ) FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
         ), 0) as cost_amount
        FROM sales_orders so
        LEFT JOIN sales_order_items soi ON so.id = soi.order_id
-       WHERE so.created_at >= ? AND so.created_at < ?
+       WHERE GREATEST(so.created_at, COALESCE((SELECT MIN(o3.stock_in_time) FROM purchase_order_items oi3 JOIN purchase_orders o3 ON oi3.order_id = o3.id WHERE o3.status = 'completed' AND oi3.product_id = (SELECT s3.product_id FROM skus s3 WHERE s3.id = soi.sku_id)), so.created_at)) >= ?
+         AND GREATEST(so.created_at, COALESCE((SELECT MIN(o3.stock_in_time) FROM purchase_order_items oi3 JOIN purchase_orders o3 ON oi3.order_id = o3.id WHERE o3.status = 'completed' AND oi3.product_id = (SELECT s3.product_id FROM skus s3 WHERE s3.id = soi.sku_id)), so.created_at)) < ?
        GROUP BY so.customer_id, so.customer_name`,
       [startStr, endStr]
     );

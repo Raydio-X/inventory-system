@@ -235,11 +235,20 @@ const createPurchaseOrder = async (req, res, next) => {
 
       // 如果是新商品入库，只更新成本价，不更新库存（库存已在创建商品时写入）
       if (isNewProduct) {
+        // 进货入库时间在未来时，成本暂不生效（置0），到期后由利润/库存统计的动态有效成本口径自动纳入
+        const isFutureStockIn = stockInTime ? new Date(stockInTime).getTime() > Date.now() : false;
+
         for (const item of items) {
           if (!item.skuId) continue;
 
-          // 新商品入库：直接设置商品成本价为采购成本价
-          if (item.costPrice > 0) {
+          if (isFutureStockIn) {
+            // 覆盖创建商品时写入的表单成本价，确保今年利润统计不含该成本
+            await connection.execute(
+              'UPDATE products SET cost_price = 0 WHERE id = ?',
+              [item.productId]
+            );
+          } else if (item.costPrice > 0) {
+            // 新商品入库：直接设置商品成本价为采购成本价
             await connection.execute(
               'UPDATE products SET cost_price = ? WHERE id = ?',
               [item.costPrice, item.productId]

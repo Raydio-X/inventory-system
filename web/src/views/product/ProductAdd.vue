@@ -390,6 +390,19 @@
             </div>
             
             <div class="purchase-form-item">
+              <label class="purchase-form-label">进货入库时间</label>
+              <t-date-picker
+                v-model="purchaseForm.stockInTime"
+                format="YYYY-MM-DD"
+                :clearable="false"
+                allow-input
+                class="purchase-form-select"
+                placeholder="选择进货入库时间"
+              />
+              <p v-if="isFutureStockIn" class="purchase-form-hint">入库时间在未来：库存立即增加，成本将在该日期自动计入利润统计</p>
+            </div>
+
+            <div class="purchase-form-item">
               <label class="purchase-form-label">备注</label>
               <textarea
                 v-model="purchaseForm.remark"
@@ -690,10 +703,23 @@ const submitting = ref(false)
 const savedProductId = ref(null)
 
 // 采购表单
+const formatTodayDate = () => {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 const purchaseForm = ref({
   supplierId: null,
   remark: '',
-  isFirstPurchase: true
+  isFirstPurchase: true,
+  stockInTime: formatTodayDate()
+})
+
+// 进货入库时间是否在未来（跨年记账：未来时间成本暂不生效）
+const isFutureStockIn = computed(() => {
+  if (!purchaseForm.value.stockInTime) return false
+  return new Date(`${purchaseForm.value.stockInTime}T23:59:59`).getTime() > Date.now()
 })
 
 // 点击保存按钮 -> 显示确认弹窗
@@ -873,7 +899,8 @@ const submitPurchase = async () => {
       items,
       remark: purchaseForm.value.remark || '',
       isNewProduct: true, // 标识为新商品入库，自动完成入库操作
-      isFirstPurchase: purchaseForm.value.isFirstPurchase
+      isFirstPurchase: purchaseForm.value.isFirstPurchase,
+      stockInTime: purchaseForm.value.stockInTime || null
     }
 
     await api.post('/purchases', orderData)
@@ -1793,6 +1820,13 @@ onMounted(() => {
 
           .purchase-form-select {
             width: 100%;
+          }
+
+          .purchase-form-hint {
+            margin-top: 6px;
+            font-size: $font-sm;
+            color: $warning-color;
+            line-height: 1.4;
           }
 
           .purchase-form-remark {
