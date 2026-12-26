@@ -59,20 +59,11 @@ const getStatistics = async (req, res, next) => {
     // 查询利润归集数据（成本为动态有效成本）
     // 利润归属日期 = MAX(销售日期, 商品进货时间)：提前售卖未来进货的商品时，其销售额与成本归集到进货时间所在期间
     // 销售额按订单实收总额占比折算（保留整单折扣/抹零影响）
+    // 性能：进货成本与归属时间按商品预聚合后 JOIN，避免逐行关联子查询导致超时
     const profitBaseResult = await db.query(
       `SELECT
         COALESCE(SUM(soi.quantity * soi.price * (so.total_amount / NULLIF(ot.order_item_total, 0))), 0) as attributed_sales_amount,
-        COALESCE(SUM(
-          soi.quantity * (SELECT
-          COALESCE(
-            (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
-             FROM purchase_order_items oi2
-             JOIN purchase_orders o2 ON oi2.order_id = o2.id
-             WHERE oi2.product_id = p.id AND o2.status = 'completed'
-               AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
-            p.cost_price
-          ) FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
-        ), 0) as attributed_cost_amount
+        COALESCE(SUM(soi.quantity * COALESCE(pc.avg_cost, p.cost_price)), 0) as attributed_cost_amount
        FROM sales_order_items soi
        JOIN sales_orders so ON soi.order_id = so.id
        JOIN (
@@ -80,8 +71,21 @@ const getStatistics = async (req, res, next) => {
          FROM sales_order_items
          GROUP BY order_id
        ) ot ON ot.order_id = so.id
-       WHERE GREATEST(so.created_at, COALESCE((SELECT MIN(o3.stock_in_time) FROM purchase_order_items oi3 JOIN purchase_orders o3 ON oi3.order_id = o3.id WHERE o3.status = 'completed' AND oi3.product_id = (SELECT s3.product_id FROM skus s3 WHERE s3.id = soi.sku_id)), so.created_at)) >= ?
-         AND GREATEST(so.created_at, COALESCE((SELECT MIN(o3.stock_in_time) FROM purchase_order_items oi3 JOIN purchase_orders o3 ON oi3.order_id = o3.id WHERE o3.status = 'completed' AND oi3.product_id = (SELECT s3.product_id FROM skus s3 WHERE s3.id = soi.sku_id)), so.created_at)) < ?`,
+       LEFT JOIN skus s ON s.id = soi.sku_id
+       LEFT JOIN products p ON p.id = s.product_id
+       LEFT JOIN (
+         SELECT
+           oi2.product_id,
+           MIN(o2.stock_in_time) as first_stock_in_time,
+           SUM(CASE WHEN o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW() THEN oi2.total_price ELSE 0 END) /
+           NULLIF(SUM(CASE WHEN o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW() THEN oi2.quantity ELSE 0 END), 0) as avg_cost
+         FROM purchase_order_items oi2
+         JOIN purchase_orders o2 ON oi2.order_id = o2.id
+         WHERE o2.status = 'completed'
+         GROUP BY oi2.product_id
+       ) pc ON pc.product_id = s.product_id
+       WHERE GREATEST(so.created_at, COALESCE(pc.first_stock_in_time, so.created_at)) >= ?
+         AND GREATEST(so.created_at, COALESCE(pc.first_stock_in_time, so.created_at)) < ?`,
       [startStr, endStr]
     );
 
@@ -523,6 +527,7 @@ const getCustomerProfit = async (req, res, next) => {
 
     // 查询每个客户的销售统计
     // 成本价统一使用动态有效成本（按进货入库时间过滤的简单加权平均，未来入库的订单成本暂不计入），确保与前端显示一致
+    // 利润归属日期 = MAX(销售日期, 商品进货时间)；进货成本与归属时间按商品预聚合后 JOIN，避免逐行关联子查询导致超时
     const customerSales = await db.query(
       `SELECT
         so.customer_id,
@@ -530,21 +535,24 @@ const getCustomerProfit = async (req, res, next) => {
         COUNT(DISTINCT so.id) as order_count,
         COALESCE(SUM(soi.quantity), 0) as sales_count,
         COALESCE(SUM(soi.quantity * soi.price), 0) as sales_amount,
-        COALESCE(SUM(
-          soi.quantity * (SELECT
-          COALESCE(
-            (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
-             FROM purchase_order_items oi2
-             JOIN purchase_orders o2 ON oi2.order_id = o2.id
-             WHERE oi2.product_id = p.id AND o2.status = 'completed'
-               AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
-            p.cost_price
-          ) FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
-        ), 0) as cost_amount
+        COALESCE(SUM(soi.quantity * COALESCE(pc.avg_cost, p.cost_price)), 0) as cost_amount
        FROM sales_orders so
        LEFT JOIN sales_order_items soi ON so.id = soi.order_id
-       WHERE GREATEST(so.created_at, COALESCE((SELECT MIN(o3.stock_in_time) FROM purchase_order_items oi3 JOIN purchase_orders o3 ON oi3.order_id = o3.id WHERE o3.status = 'completed' AND oi3.product_id = (SELECT s3.product_id FROM skus s3 WHERE s3.id = soi.sku_id)), so.created_at)) >= ?
-         AND GREATEST(so.created_at, COALESCE((SELECT MIN(o3.stock_in_time) FROM purchase_order_items oi3 JOIN purchase_orders o3 ON oi3.order_id = o3.id WHERE o3.status = 'completed' AND oi3.product_id = (SELECT s3.product_id FROM skus s3 WHERE s3.id = soi.sku_id)), so.created_at)) < ?
+       LEFT JOIN skus s ON s.id = soi.sku_id
+       LEFT JOIN products p ON p.id = s.product_id
+       LEFT JOIN (
+         SELECT
+           oi2.product_id,
+           MIN(o2.stock_in_time) as first_stock_in_time,
+           SUM(CASE WHEN o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW() THEN oi2.total_price ELSE 0 END) /
+           NULLIF(SUM(CASE WHEN o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW() THEN oi2.quantity ELSE 0 END), 0) as avg_cost
+         FROM purchase_order_items oi2
+         JOIN purchase_orders o2 ON oi2.order_id = o2.id
+         WHERE o2.status = 'completed'
+         GROUP BY oi2.product_id
+       ) pc ON pc.product_id = s.product_id
+       WHERE GREATEST(so.created_at, COALESCE(pc.first_stock_in_time, so.created_at)) >= ?
+         AND GREATEST(so.created_at, COALESCE(pc.first_stock_in_time, so.created_at)) < ?
        GROUP BY so.customer_id, so.customer_name`,
       [startStr, endStr]
     );
