@@ -322,30 +322,35 @@ const createAccountRecord = async (req, res, next) => {
 const getProfitDetail = async (req, res, next) => {
   try {
     // 首先获取所有商品及其SKU信息（含成本价和库存）
+    // 有效成本按商品预聚合后 JOIN，避免逐行关联子查询
     const allProducts = await db.query(
       `SELECT
         p.id as product_id,
         p.name as product_name,
-        COALESCE(
-          (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
-           FROM purchase_order_items oi2
-           JOIN purchase_orders o2 ON oi2.order_id = o2.id
-           WHERE oi2.product_id = p.id AND o2.status = 'completed'
-             AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
-          p.cost_price
-        ) as product_cost_price,
+        COALESCE(pc.avg_cost, p.cost_price) as product_cost_price,
         s.id as sku_id,
         s.color,
         s.size,
         s.stock
        FROM products p
        LEFT JOIN skus s ON p.id = s.product_id
+       LEFT JOIN (
+         SELECT
+           oi2.product_id,
+           SUM(CASE WHEN o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW() THEN oi2.total_price ELSE 0 END) /
+           NULLIF(SUM(CASE WHEN o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW() THEN oi2.quantity ELSE 0 END), 0) as avg_cost
+         FROM purchase_order_items oi2
+         JOIN purchase_orders o2 ON oi2.order_id = o2.id
+         WHERE o2.status = 'completed'
+         GROUP BY oi2.product_id
+       ) pc ON pc.product_id = p.id
        WHERE p.status = 'active'
        ORDER BY p.name, s.color, s.size`
     );
 
     // 查询每个商品的销售统计（销售额 + 成本）
     // 成本价统一使用动态有效成本（按进货入库时间过滤的简单加权平均，未来入库的订单成本暂不计入），确保与前端显示一致
+    // 有效成本按商品预聚合后 JOIN，避免逐行关联子查询导致超时
     const salesDetail = await db.query(
       `SELECT
         soi.product_name,
@@ -353,19 +358,21 @@ const getProfitDetail = async (req, res, next) => {
         soi.size,
         COALESCE(SUM(soi.quantity), 0) as sales_count,
         COALESCE(SUM(soi.quantity * soi.price), 0) as sales_amount,
-        COALESCE(SUM(
-          soi.quantity * (SELECT
-          COALESCE(
-            (SELECT SUM(oi2.total_price) / NULLIF(SUM(oi2.quantity), 0)
-             FROM purchase_order_items oi2
-             JOIN purchase_orders o2 ON oi2.order_id = o2.id
-             WHERE oi2.product_id = p.id AND o2.status = 'completed'
-               AND (o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW())),
-            p.cost_price
-          ) FROM skus s JOIN products p ON s.product_id = p.id WHERE s.id = soi.sku_id)
-        ), 0) as cost_amount
+        COALESCE(SUM(soi.quantity * COALESCE(pc.avg_cost, p2.cost_price)), 0) as cost_amount
        FROM sales_order_items soi
        JOIN sales_orders so ON soi.order_id = so.id
+       LEFT JOIN skus s2 ON s2.id = soi.sku_id
+       LEFT JOIN products p2 ON p2.id = s2.product_id
+       LEFT JOIN (
+         SELECT
+           oi2.product_id,
+           SUM(CASE WHEN o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW() THEN oi2.total_price ELSE 0 END) /
+           NULLIF(SUM(CASE WHEN o2.stock_in_time IS NULL OR o2.stock_in_time <= NOW() THEN oi2.quantity ELSE 0 END), 0) as avg_cost
+         FROM purchase_order_items oi2
+         JOIN purchase_orders o2 ON oi2.order_id = o2.id
+         WHERE o2.status = 'completed'
+         GROUP BY oi2.product_id
+       ) pc ON pc.product_id = s2.product_id
        GROUP BY soi.product_name, soi.color, soi.size`
     );
 
